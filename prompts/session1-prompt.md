@@ -89,12 +89,22 @@ In the same `utils/auth.py` file, add:
 ### 7. Dependency for Getting Current User
 
 Create a dependency function `get_current_user` that:
-- Uses `OAuth2PasswordBearer` tokenUrl="/auth/login"
-- Extracts the token from the Authorization header (Bearer scheme)
+- Uses `HTTPBearer(auto_error=False)` from `fastapi.security` as the
+  security scheme. (Why not `OAuth2PasswordBearer`? That scheme tells
+  Swagger to POST form-encoded `username`/`password` to the `tokenUrl`,
+  but our `/auth/login` takes JSON `{email, password}`. Using
+  `HTTPBearer` gives Swagger a single-field "paste your token" Authorize
+  dialog, which matches our JSON login flow cleanly. `auto_error=False`
+  lets us return the same 401 "Could not validate credentials" for a
+  missing header as for a bad token, instead of FastAPI's default 403.)
+- Extracts the token from the `Authorization: Bearer <token>` header
+  (via `HTTPAuthorizationCredentials.credentials`)
 - Decodes the token using `decode_access_token`
 - Extracts the user_id from the `sub` claim in the payload
 - Queries the database for the user by ID
-- If user not found or token invalid, raise HTTPException 401 "Could not validate credentials"
+- If the header is missing, the user is not found, or the token is
+  invalid/expired, raise HTTPException 401 "Could not validate
+  credentials" with a `WWW-Authenticate: Bearer` header (RFC 6750)
 - Returns the User object
 
 Add this to `dependencies/auth.py` or directly in your auth router file.
@@ -181,9 +191,12 @@ After implementing, test using FastAPI's automatic Swagger UI (http://localhost:
    - Copy the access_token
 
 3. **Use the Authorize button in Swagger UI:**
-   - Click "Authorize" button at top right
-   - Enter the token in the format: just paste the token (no "Bearer" prefix needed in Swagger)
-   - Click "Authorize"
+   - Click the "Authorize" button at top right
+   - You should see a single "Value" field (that's `HTTPBearer`; if you
+     see an OAuth2 form with `username`/`client_id`/`client_secret`,
+     you used `OAuth2PasswordBearer` instead — switch to `HTTPBearer`)
+   - Paste the raw token (no "Bearer " prefix — Swagger adds it)
+   - Click "Authorize", then "Close"
 
 4. **Test protected endpoint:**
    - GET /auth/me (should now work and return your user data)

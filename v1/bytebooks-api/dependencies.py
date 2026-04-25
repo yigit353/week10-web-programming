@@ -17,10 +17,13 @@ stay focused on business logic; auth enforcement lives here.
 
 How the lookup works
 --------------------
-1. `OAuth2PasswordBearer` reads the `Authorization: Bearer <token>`
-   header and hands us the raw token string. It also makes Swagger UI
-   render the Authorize button: the `tokenUrl` tells Swagger where the
-   token comes from so it can hit /auth/login for you.
+1. `HTTPBearer` reads the `Authorization: Bearer <token>` header and
+   hands us an `HTTPAuthorizationCredentials` object whose `.credentials`
+   is the raw token string. It also makes Swagger UI render the
+   Authorize button as a simple "paste your token" dialog — which is
+   what we want, because our `POST /auth/login` takes a JSON body
+   (`{"email", "password"}`), not the form-encoded
+   `username`/`password` that OAuth2's password-flow dialog would POST.
 2. We decode the token with `decode_access_token`. Any failure — bad
    signature, expired, malformed — raises `JWTError`, which we convert
    to 401.
@@ -28,13 +31,13 @@ How the lookup works
    We load the matching User row; if it's been deleted since the token
    was issued, we also return 401.
 
-All four failure modes (no header, malformed token, expired token,
-deleted user) surface the **same** error message. Never tell an
-attacker *why* authentication failed — that's free reconnaissance.
+All failure modes (no header, malformed token, expired token, deleted
+user) surface the **same** error message. Never tell an attacker *why*
+authentication failed — that's free reconnaissance.
 """
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlmodel import Session
 
@@ -42,14 +45,14 @@ from auth_utils import decode_access_token
 from database import get_session
 from models import User
 
-# `tokenUrl` points FastAPI/Swagger at our login endpoint. It does NOT
-# affect runtime token validation — it only populates the OpenAPI schema
-# so the Authorize dialog in /docs knows where to get a token from.
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+# `auto_error=False` means FastAPI won't raise its own 403 when the
+# Authorization header is missing — we handle that case below so every
+# auth failure returns the same 401 + "Could not validate credentials".
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: Session = Depends(get_session),
 ) -> User:
     """Resolve the Bearer token in the request into a `User` row.
@@ -63,6 +66,10 @@ def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+    if credentials is None:
+        raise credentials_exception
+    token = credentials.credentials
 
     try:
         payload = decode_access_token(token)

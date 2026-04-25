@@ -119,12 +119,25 @@ paste yours into https://jwt.io. What makes it tamper-proof is that
 changing the payload invalidates the signature, and without the secret
 you can't forge a new signature.
 
-### OAuth2 password flow
+### Bearer token auth
 
-The `OAuth2PasswordBearer` dependency in FastAPI sets up the standard
-"Authorize with Bearer token" scheme. Browsers and Swagger UI both know
-how to work with it. The `WWW-Authenticate: Bearer` header on our 401
-response tells well-behaved clients to pop up a login.
+The `HTTPBearer` dependency in FastAPI sets up the standard "Authorize
+with Bearer token" scheme: it reads `Authorization: Bearer <token>` off
+each request and gives us the raw token string. Swagger UI renders it
+as a single-field Authorize dialog where you paste your JWT.
+
+FastAPI also ships `OAuth2PasswordBearer`, which looks tempting because
+it wires `/auth/login` into Swagger's Authorize flow for you. We don't
+use it here because OAuth2's password flow expects a form-encoded body
+with a `username` field, while our `/auth/login` takes JSON with
+`email`. Mixing the two would mean either a confusing double login form
+or rewriting our endpoint to speak OAuth2 form-encoding. `HTTPBearer`
+sidesteps all of that: the login endpoint stays clean JSON, and you
+copy the token manually — which is, by a wide margin, the more honest
+depiction of what "log in, then send the token back" actually means.
+
+The `WWW-Authenticate: Bearer` header on our 401 responses tells
+well-behaved clients (including Swagger UI) to prompt for credentials.
 
 ### Why is `GET /books` still public?
 
